@@ -69,5 +69,5 @@ func Decode(data []byte) (*Model, uint32, error) {
 	if err != nil || !bytes.Equal(canonical, data) {
 		return nil, 0, invalid
 	}
-	return &Model{params: a.Params}, a.Revision, nil
+	return &Model{params: a.Params, legacy: legacy}, a.Revision, nil
 }

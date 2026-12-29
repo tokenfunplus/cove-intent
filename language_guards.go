@@ -40,6 +40,10 @@ var wordingCues = newPhrases(
 	"переведи|переведите|перевод|перевести|значит|означает|как сказать|фраза|кнопка|сказал",
 )
 
+// A receipt can be the subject of a report. In that position the noun
+// alone is weak evidence, but an explicit expense request still counts.
+var receiptSubject = regexp.MustCompile(`^(my|the|this|that|our) receipts? `)
+
 // These phrases describe the desired output of an edit or a drawing.
 // They do not cancel an action. Check other negations independently.
 var backgroundFree = newPhrases(
@@ -197,4 +201,45 @@ func searchRequest(text string) string {
 		}
 	}
 	return text
+}
+
+// A search topic or a why question ends before a separate command.
+// Check raw punctuation before normalization erases the boundary. A comma
+// may introduce a command after a search, but can be part of a question.
+var topicEnd = regexp.MustCompile(`[.,]\s|[;!?\n\x{3002}\x{ff01}\x{ff1f}\x{ff0c}\x{ff1b}\x{060c}\x{061b}\x{061f}]`)
+
+func topicRequests(raw, text string) (string, string) {
+	search := searchRequest(text)
+	why := asksWhy(text)
+	if search == text && !why {
+		return text, ""
+	}
+	boundary := topicEnd.FindStringIndex(raw)
+	if boundary == nil {
+		return search, ""
+	}
+	rest := normalizeQuery(raw[boundary[1]:])
+	if rest == "" {
+		return search, ""
+	}
+	if why {
+		if strings.ContainsAny(raw[boundary[0]:boundary[1]], ",\uff0c\u060c") {
+			return text, ""
+		}
+		return searchRequest(rest), ""
+	}
+	return search, rest
+}
+
+func skillRequests(raw, text string) (string, string) {
+	first, second := topicRequests(raw, text)
+	if second != "" || asksWhy(first) {
+		return first, second
+	}
+	for _, sep := range requestSeparators {
+		if left, right, ok := strings.Cut(first, sep); ok && left != "" && right != "" {
+			return left, right
+		}
+	}
+	return first, ""
 }

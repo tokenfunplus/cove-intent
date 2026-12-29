@@ -88,8 +88,12 @@ func TestReleaseChannels(t *testing.T) {
 		manifest.SHA256 != "d522c3cd24bd94e0b0c7dfd1aed9b737d970351de0a38e22ea2e90887e268abc" || Digest(old) != manifest.SHA256 {
 		t.Fatal("legacy channel changed")
 	}
-	if _, rev, err := Decode(old); err != nil || rev != 1 {
+	legacy, rev, err := Decode(old)
+	if err != nil || rev != 1 {
 		t.Fatal("legacy installation cannot be opened", err)
+	}
+	if got := legacy.Rank("OCR this receipt", catalog, nil); !hasBoth(got, "ocr", "account") {
+		t.Fatalf("legacy manual lookup lost the tool or app: %v", got)
 	}
 	if _, _, err := Export(1); err == nil {
 		t.Fatal("export overwrote the legacy revision")

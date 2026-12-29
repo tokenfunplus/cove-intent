@@ -177,6 +177,9 @@ func lexical(query string, termsInQuery map[string]bool, item Candidate, partial
 				return 0
 			}
 			for _, cue := range aliases {
+				if (cue == "receipt" || cue == "receipts") && receiptSubject.MatchString(query) {
+					continue
+				}
 				if mentions(query, cue) {
 					return 0.9
 				}
@@ -282,26 +285,23 @@ func (m *Model) Suggest(query string, catalog []Candidate) []Match {
 	// A tie between two tools can be intentional when each is named in
 	// its own request. Never disambiguate duplicate App copies this way.
 	normalized := normalizeQuery(query)
-	for _, separator := range requestSeparators {
-		left, right, ok := strings.Cut(normalized, separator)
-		if !ok || left == "" || right == "" {
-			continue
+	left, right := skillRequests(query, normalized)
+	if right == "" {
+		return matches
+	}
+	if _, corrected := m.corrections[normalized]; corrected || negated(query, normalized) || discussesWording(query, normalized) || outsideQuotes(query, normalized) != query {
+		return matches
+	}
+	var skills []Candidate
+	for _, item := range catalog {
+		if item.Kind == Skill {
+			skills = append(skills, item)
 		}
-		if _, corrected := m.corrections[normalized]; corrected || asksWhy(normalized) || negated(query, normalized) || discussesWording(query, normalized) || outsideQuotes(query, normalized) != query {
-			return matches
-		}
-		var skills []Candidate
-		for _, item := range catalog {
-			if item.Kind == Skill {
-				skills = append(skills, item)
-			}
-		}
-		a, b := m.rank(left, skills, nil, true), m.rank(right, skills, nil, true)
-		if len(a) == 1 && len(b) == 1 && a[0].ID != b[0].ID {
-			other := slices.DeleteFunc(matches, func(match Match) bool { return match.Kind == Skill })
-			return append(other, a[0], b[0])
-		}
-		break
+	}
+	a, b := m.rank(left, skills, nil, true), m.rank(right, skills, nil, true)
+	if len(a) == 1 && len(b) == 1 && a[0].ID != b[0].ID {
+		other := slices.DeleteFunc(matches, func(match Match) bool { return match.Kind == Skill })
+		return append(other, a[0], b[0])
 	}
 	return matches
 }
@@ -320,6 +320,7 @@ func (m *Model) rank(query string, catalog []Candidate, semantic map[string]floa
 		}
 		query = outer
 	}
+	raw := query
 	query, declined := clauses(query, normalized)
 	if query == "" {
 		return nil
@@ -330,12 +331,22 @@ func (m *Model) rank(query string, catalog []Candidate, semantic map[string]floa
 		excluded = relevantTerms(terms(declined))
 	}
 	if !corrected {
-		if request := searchRequest(query); request != query {
+		if declined != "" {
+			// The raw text still contains the refused clause.
+			raw = ""
+		}
+		if request, next := topicRequests(raw, query); request != query {
 			query = request
+			if next != "" {
+				query += " " + next
+			}
 			semantic = nil
 		}
 	}
 	tokens := terms(query)
+	// The original weights rely on lexical evidence for three-word
+	// lookups such as "OCR this receipt". Keep this exception local to v1.
+	shortLookup := len(tokens) <= 2 || (m.legacy && len(tokens) == 3)
 	relevant := relevantTerms(tokens)
 	if !corrected {
 		labels = m.predict(append(tokens, ""))
@@ -389,7 +400,7 @@ func (m *Model) rank(query string, catalog []Candidate, semantic map[string]floa
 		// sentence without a corresponding intent, a passing mention of a
 		// name or alias is insufficient. Keep full matches and semantic
 		// retrieval available for terms unknown to the classifier.
-		evidence := lexical(query, words, c, supported || validSimilarity || len(tokens) <= 2)
+		evidence := lexical(query, words, c, supported || validSimilarity || shortLookup)
 		if corrected && evidence > 0 {
 			evidence = max(0.80, evidence)
 		}

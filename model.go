@@ -46,6 +46,7 @@ type weights [len(kinds)]float64
 type Model struct {
 	params      map[string]weights
 	corrections map[string]weights
+	legacy      bool
 }
 
 func normalize(text string) string {
@@ -123,7 +124,7 @@ func (trained *Model) WithCorrections(extra []Example) *Model {
 	if len(extra) == 0 {
 		return trained
 	}
-	m := &Model{params: maps.Clone(trained.params), corrections: make(map[string]weights)}
+	m := &Model{params: maps.Clone(trained.params), corrections: make(map[string]weights), legacy: trained.legacy}
 	// Private feedback must use the same spelling as routing, including
 	// scripts attached to an app name. Leave the public tokenizer intact.
 	seen := make(map[string]bool, len(extra))

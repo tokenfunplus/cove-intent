@@ -6,13 +6,25 @@ func TestManualIncidentalMentions(t *testing.T) {
 	model := Bundled()
 	for _, prompt := range []string{
 		"I left my receipt at the bakery yesterday.",
+		"My receipt disappeared.",
+		"The receipt got wet.",
+		"I love Calca.",
+		"El OCR falla.",
 		"\u6628\u65e5\u30d1\u30f3\u5c4b\u306b\u30ec\u30b7\u30fc\u30c8\u3092\u5fd8\u308c\u3066\u304d\u3061\u3083\u3063\u305f\u3002",
 		"\u00bfPor qu\u00e9 a veces falla el OCR con la letra peque\u00f1a?",
 		"Le logiciel Calca fonctionne-t-il aussi hors ligne ?",
 		"Quanto \u00e8 affidabile la lettura OCR di un vecchio giornale?",
 	} {
-		if got := model.Rank(prompt, catalog, nil); len(got) != 0 {
-			t.Errorf("incidental mention in %q produced %v", prompt, got)
+		for _, got := range [][]Match{model.Rank(prompt, catalog, nil), model.Suggest(prompt, catalog)} {
+			if len(got) != 0 {
+				t.Errorf("incidental mention in %q produced %v", prompt, got)
+			}
+		}
+	}
+	const request = "My receipt is damaged. Record an expense for me."
+	for _, got := range [][]Match{model.Rank(request, catalog, nil), model.Suggest(request, catalog)} {
+		if len(got) != 1 || got[0].ID != "account" {
+			t.Errorf("lost explicit expense request: %v", got)
 		}
 	}
 	const recall = "\u6211\u4ee5\u524d\u628a\u6253\u8f66\u8d39\u5f52\u5728\u54ea\u4e00\u7c7b\u6765\u7740\uff1f"
@@ -89,5 +101,37 @@ func TestSearchTopicAndSecondCommand(t *testing.T) {
 	}
 	if got := model.Rank(pair, catalog, nil); len(got) != 2 {
 		t.Errorf("manual search lost the second action: %v", got)
+	}
+}
+
+func hasBoth(got []Match, first, second string) bool {
+	return len(got) == 2 && (got[0].ID == first && got[1].ID == second ||
+		got[0].ID == second && got[1].ID == first)
+}
+
+func TestCommandsAfterSearchTopicsAndQuestions(t *testing.T) {
+	m := Bundled()
+	for _, tc := range []struct{ prompt, first, second string }{
+		{"Search my documents for the invoice, transcribe this recording.", "search-documents", "transcribe"},
+		{"Search my documents for why OCR fails. Transcribe this recording.", "search-documents", "transcribe"},
+		{"Why can't I sleep? Transcribe the recording and remove the background.", "transcribe", "remove-background"},
+	} {
+		inline := m.Suggest(tc.prompt, catalog)
+		manual := m.Rank(tc.prompt, catalog, nil)
+		if len(inline) != 2 || inline[0].ID != tc.first || inline[1].ID != tc.second ||
+			!hasBoth(manual, tc.first, tc.second) {
+			t.Errorf("wrong commands after %q: inline %v, manual %v", tc.prompt, inline, manual)
+		}
+	}
+	for _, tc := range []struct{ prompt, want string }{
+		{"Why can't I access Calca? Open Tree House.", "park"},
+		{"Search my documents for the contract. Do not open Calca.", "search-documents"},
+		{"Search my documents for 'contract. Open Calca.'", "search-documents"},
+	} {
+		for _, got := range [][]Match{m.Suggest(tc.prompt, catalog), m.Rank(tc.prompt, catalog, nil)} {
+			if len(got) != 1 || got[0].ID != tc.want {
+				t.Errorf("unexpected request for %q: %v", tc.prompt, got)
+			}
+		}
 	}
 }
