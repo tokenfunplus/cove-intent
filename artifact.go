@@ -11,8 +11,10 @@ import (
 	"strings"
 )
 
-// Format fixes tokenization, label order, normalization and the bias feature.
-const Format = "cove-intent-v1"
+// Format binds the weights to a compatible router as well as the feature
+// and label layout. A v1 client cannot safely use multilingual weights.
+const Format = "cove-intent-v2"
+const FirstRevision uint32 = 2
 const MaxModelBytes = 2 << 20
 
 type artifact struct {
@@ -38,8 +40,16 @@ func Digest(data []byte) string {
 func Decode(data []byte) (*Model, uint32, error) {
 	invalid := errors.New("invalid or incompatible Cove Intent model")
 	var a artifact
-	if len(data) > MaxModelBytes || json.Unmarshal(data, &a) != nil || a.Format != Format ||
-		a.Revision == 0 || !slices.Equal(a.Labels, kinds[:]) || len(a.Params) < 2 || len(a.Params) > 32768 {
+	if len(data) > MaxModelBytes || json.Unmarshal(data, &a) != nil {
+		return nil, 0, invalid
+	}
+	// Keep the original installed model usable offline until an explicit
+	// update. Never let a mislabeled legacy file pass as a newer revision.
+	legacy := a.Format == "cove-intent-v1" && a.Revision == 1
+	if !legacy && (a.Format != Format || a.Revision < FirstRevision) {
+		return nil, 0, invalid
+	}
+	if !slices.Equal(a.Labels, kinds[:]) || len(a.Params) < 2 || len(a.Params) > 32768 {
 		return nil, 0, invalid
 	}
 	if _, ok := a.Params[""]; !ok {

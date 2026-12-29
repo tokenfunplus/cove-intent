@@ -124,16 +124,18 @@ func (trained *Model) WithCorrections(extra []Example) *Model {
 		return trained
 	}
 	m := &Model{params: maps.Clone(trained.params), corrections: make(map[string]weights)}
-	latest := make(map[string]int)
-	for i, e := range extra {
-		latest[normalize(e.Text)] = i
-	}
-	var active []Example
-	for i, e := range extra {
-		if latest[normalize(e.Text)] == i {
+	// Private feedback must use the same spelling as routing, including
+	// scripts attached to an app name. Leave the public tokenizer intact.
+	seen := make(map[string]bool, len(extra))
+	active := make([]Example, 0, len(extra))
+	for _, e := range slices.Backward(extra) {
+		e.Text = normalizeQuery(e.Text)
+		if e.Text != "" && !seen[e.Text] {
+			seen[e.Text] = true
 			active = append(active, e)
 		}
 	}
+	slices.Reverse(active)
 	m.learn(active, true)
 	return m
 }
@@ -186,7 +188,13 @@ func (m *Model) learn(examples []Example, personal bool) {
 	}
 	// L2-normalized binary inputs give short and long examples comparable
 	// update sizes. Freeze the global bias when adapting to corrections.
-	for range 24 {
+	for epoch := range 24 {
+		// Taper the final passes to keep the shared bias from swinging
+		// toward whichever language happens to end the shuffled corpus.
+		rate := 1.0
+		if !personal && epoch >= 16 {
+			rate = float64(24-epoch) / 8
+		}
 		for _, row := range samples {
 			var sum weights
 			for _, id := range row.features {
@@ -196,7 +204,7 @@ func (m *Model) learn(examples []Example, personal bool) {
 			}
 			var delta weights
 			for i, y := range row.labels {
-				delta[i] = row.step * (y - sigmoid(sum[i]/row.scale))
+				delta[i] = rate * row.step * (y - sigmoid(sum[i]/row.scale))
 			}
 			for _, id := range row.features {
 				if personal && id == 0 {

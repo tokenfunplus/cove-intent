@@ -218,6 +218,11 @@ func trainingExamples() []Example {
 		"repairs|renewal|housing|refunds|products")
 	expand(app, plain, "please calculate the price of #|work out the combined cost of #|compare the cost of #",
 		"several tickets|two plans|five years of rent|the next three flights")
+	multilingualExamples(expand)
+	// Also teach the spellings used by the tolerant catalog lookup.
+	for _, e := range out {
+		add(normalizeQuery(e.Text), e.Kinds)
+	}
 	// Interleave categories to avoid an end-of-epoch bias toward abstention.
 	rng := rand.New(rand.NewPCG(15, 73))
 	rng.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })

@@ -9,7 +9,7 @@ import (
 )
 
 func TestPublishedModel(t *testing.T) {
-	b, err := os.ReadFile("release/manifest.json")
+	b, err := os.ReadFile("release/v2/manifest.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,5 +69,35 @@ func TestRejectMalformedModel(t *testing.T) {
 	}
 	if _, _, err := Decode(make([]byte, MaxModelBytes+1)); err == nil {
 		t.Fatal("oversized")
+	}
+}
+
+// The first clients have a fixed manifest URL and also load the cache on
+// startup. Preserve that channel and prevent a rollback from loading v2.
+func TestReleaseChannels(t *testing.T) {
+	old, err := os.ReadFile("release/model.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, err := os.ReadFile("release/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest Manifest
+	if json.Unmarshal(meta, &manifest) != nil || manifest.Format != "cove-intent-v1" || manifest.Revision != 1 ||
+		manifest.SHA256 != "d522c3cd24bd94e0b0c7dfd1aed9b737d970351de0a38e22ea2e90887e268abc" || Digest(old) != manifest.SHA256 {
+		t.Fatal("legacy channel changed")
+	}
+	if _, rev, err := Decode(old); err != nil || rev != 1 {
+		t.Fatal("legacy installation cannot be opened", err)
+	}
+	if _, _, err := Export(1); err == nil {
+		t.Fatal("export overwrote the legacy revision")
+	}
+	if _, _, err := Decode(bytes.Replace(bundledData, []byte(Format), []byte(manifest.Format), 1)); err == nil {
+		t.Fatal("accepted a legacy label on multilingual weights")
+	}
+	if _, _, err := Decode(bytes.Replace(bundledData, []byte(Format), []byte("cove-intent-v99"), 1)); err == nil {
+		t.Fatal("accepted an unknown format")
 	}
 }

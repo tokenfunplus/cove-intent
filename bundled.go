@@ -5,7 +5,7 @@ import (
 	"sync"
 )
 
-//go:embed release/model.json
+//go:embed release/v2/model.json
 var bundledData []byte
 
 // Keep all references to bundledData behind explicit calls. Initializing a

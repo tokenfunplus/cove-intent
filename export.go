@@ -1,10 +1,16 @@
 package intent
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"errors"
+)
 
 // Export always trains from the public synthetic examples. There is no code
 // path to export a personalized model, a private catalog or a user prompt.
 func Export(revision uint32) ([]byte, Manifest, error) {
+	if revision < FirstRevision {
+		return nil, Manifest{}, errors.New("revision predates the current intent format")
+	}
 	m := fit(trainingExamples())
 	data, err := json.Marshal(artifact{Format, revision, kinds[:], m.params})
 	if err != nil {
